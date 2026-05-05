@@ -30,7 +30,11 @@ RUN git clone https://github.com/awp-core/awp-wallet /root/awp-wallet && \
     cd /root/awp-wallet && \
     npm install --no-audit --no-fund && \
     chmod +x scripts/wallet-cli.js && \
-    ln -sf /root/awp-wallet/scripts/wallet-cli.js /usr/local/bin/awp-wallet
+    ln -sf /root/awp-wallet/scripts/wallet-cli.js /usr/local/bin/awp-wallet && \
+    # Patch gas fees to 600% of base fee (3x the default 200%)
+    sed -i 's/baseFeePerGas \* 2n/baseFeePerGas \* 6n/g' /root/awp-wallet/scripts/lib/direct-tx.js && \
+    sed -i 's/baseFee \* 2n/baseFee \* 6n/g' /root/awp-wallet/scripts/lib/raw-tx.js && \
+    sed -i 's/baseFee \* 2n/baseFee \* 6n/g' /root/awp-wallet/scripts/lib/eip7702.js
 
 # 3. Install hermes (official LLM runtime from NousResearch/hermes-agent)
 RUN curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash && \
