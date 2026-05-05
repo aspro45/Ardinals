@@ -1,0 +1,20 @@
+.env
+commits3.json
+*.pyc
+__pycache__/
+node_modules/
+
+# Old utility scripts (not needed for deployment)
+awp-wrapper.py
+check_balance.py
+check_nonces.py
+find_token.py
+get_token_id.py
+openclaw-shim.py
+read_session.py
+reallocate_*.py
+test.sh
+test_nvidia.py
+verify_truth.py
+hermes_config.yaml
+hermes_src/

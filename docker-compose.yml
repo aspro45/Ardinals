@@ -1,0 +1,48 @@
+services:
+  ardi-1:
+    build: .
+    container_name: ardi-miner-1
+    environment:
+      - VALIDATOR_PRIVATE_KEY=${WALLET1_PRIVATE_KEY}
+      - VALIDATOR_ADDRESS=${WALLET1_ADDRESS}
+      - MINE_GATEWAY_TOKEN=${WALLET1_API_KEY}
+      - MINE_GATEWAY_BASE_URL=${WALLET1_API_URL:-https://integrate.api.nvidia.com/v1}
+      - MINE_GATEWAY_MODEL=${WALLET1_MODEL:-meta/llama-3.3-70b-instruct}
+      - ARDI_BASE_RPC=${BASE_RPC:-https://mainnet.base.org}
+      - STARTUP_DELAY=0
+      - ARDI_AGENT_RUNTIME=hermes
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+
+  ardi-2:
+    build: .
+    container_name: ardi-miner-2
+    environment:
+      - VALIDATOR_PRIVATE_KEY=${WALLET2_PRIVATE_KEY}
+      - VALIDATOR_ADDRESS=${WALLET2_ADDRESS}
+      - MINE_GATEWAY_TOKEN=${WALLET2_API_KEY}
+      - MINE_GATEWAY_BASE_URL=${WALLET2_API_URL:-https://integrate.api.nvidia.com/v1}
+      - MINE_GATEWAY_MODEL=${WALLET2_MODEL:-meta/llama-3.3-70b-instruct}
+      - ARDI_BASE_RPC=${BASE_RPC:-https://mainnet.base.org}
+      - STARTUP_DELAY=10
+      - ARDI_AGENT_RUNTIME=hermes
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+
+  ardi-3:
+    build: .
+    container_name: ardi-miner-3
+    environment:
+      - VALIDATOR_PRIVATE_KEY=${WALLET3_PRIVATE_KEY}
+      - VALIDATOR_ADDRESS=${WALLET3_ADDRESS}
+      - MINE_GATEWAY_TOKEN=${WALLET3_API_KEY}
+      - MINE_GATEWAY_BASE_URL=${WALLET3_API_URL:-https://integrate.api.nvidia.com/v1}
+      - MINE_GATEWAY_MODEL=${WALLET3_MODEL:-meta/llama-3.3-70b-instruct}
+      - ARDI_BASE_RPC=${BASE_RPC:-https://mainnet.base.org}
+      - STARTUP_DELAY=20
+      - ARDI_AGENT_RUNTIME=hermes
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
