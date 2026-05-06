@@ -46,13 +46,16 @@ else
         if [ "$slots_left" -le 0 ]; then
             log "max commits reached for this epoch"
         else
-            # Extract riddles
+            # Solve riddles in parallel
             riddle_count=$(echo "$ctx" | jq '.data.riddles | length')
             log "epoch has $riddle_count riddles, will attempt up to $slots_left"
 
             committed=0
+            temp_dir=$(mktemp -d)
+            pids=()
+
             for i in $(seq 0 $((riddle_count - 1))); do
-                [ "$committed" -ge "$slots_left" ] && break
+                [ "$i" -ge "$slots_left" ] && break
 
                 word_id=$(echo "$ctx" | jq -r ".data.riddles[$i].wordId")
                 riddle=$(echo "$ctx" | jq -r ".data.riddles[$i].riddle")
@@ -60,78 +63,67 @@ else
                 element=$(echo "$ctx" | jq -r ".data.riddles[$i].element")
                 rarity=$(echo "$ctx" | jq -r ".data.riddles[$i].rarity")
 
-                log "riddle $word_id ($language/$element/$rarity): $riddle"
+                log "launching solver for word $word_id ($language/$element/$rarity)..."
 
-                # Ask NVIDIA NIM to solve the riddle
-                solve_prompt="You are solving a riddle for the Ardinals protocol. The answer is ALWAYS a single word. The riddle is in language: $language.
-
+                # Subshell for parallel execution
+                (
+                    solve_prompt="You are solving a riddle for the Ardinals protocol. The answer is ALWAYS a single word. The riddle is in language: $language.
 Riddle: $riddle
+Answer with EXACTLY ONE WORD."
 
-Rules:
-- Answer with EXACTLY ONE WORD, nothing else
-- The word should be in the language specified ($language)
-- No punctuation, no quotes, no explanation
-- Just the single word answer
+                    # JSON encode safely
+                    req_file="$temp_dir/req_$word_id.json"
+                    python3 -c "import json, sys; print(json.dumps({'model': sys.argv[1], 'messages': [{'role': 'user', 'content': sys.argv[2]}], 'max_tokens': 20, 'temperature': 0.1}))" \
+                        "$NVIDIA_MODEL" "$solve_prompt" > "$req_file"
 
-Answer:"
+                    # API call
+                    resp_file="$temp_dir/resp_$word_id.json"
+                    curl -s --connect-timeout 10 --max-time 30 -X POST "$NVIDIA_BASE_URL/chat/completions" \
+                        -H "Authorization: Bearer $NVIDIA_API_KEY" \
+                        -H "Content-Type: application/json" \
+                        -d @"$req_file" > "$resp_file" 2>/dev/null || true
+                ) &
+                pids+=($!)
+            done
 
-                # Build the request JSON body (using python3 for safe JSON encoding)
-                python3 -c "
-import json, sys
-body = {
-    'model': sys.argv[1],
-    'messages': [{'role': 'user', 'content': sys.argv[2]}],
-    'max_tokens': 20,
-    'temperature': 0.1
-}
-with open('/tmp/llm_request.json', 'w') as f:
-    json.dump(body, f)
-" "$NVIDIA_MODEL" "$solve_prompt"
+            # Wait for all solvers to finish
+            log "waiting for solvers to complete..."
+            for pid in "${pids[@]}"; do wait "$pid"; done
 
-                response=$(curl -s --connect-timeout 10 --max-time 30 -X POST "$NVIDIA_BASE_URL/chat/completions" \
-                    -H "Authorization: Bearer $NVIDIA_API_KEY" \
-                    -H "Content-Type: application/json" \
-                    -d @/tmp/llm_request.json 2>/dev/null) || { log "NVIDIA API call failed or timed out for word $word_id"; sleep 5; continue; }
+            # Process answers and commit
+            for i in $(seq 0 $((riddle_count - 1))); do
+                [ "$i" -ge "$slots_left" ] && break
+                word_id=$(echo "$ctx" | jq -r ".data.riddles[$i].wordId")
+                resp_file="$temp_dir/resp_$word_id.json"
 
-                log "NVIDIA response: $(echo "$response" | head -c 200)"
+                [ ! -f "$resp_file" ] && continue
+                response=$(cat "$resp_file")
                 
-                # Check for 429 Too Many Requests in the JSON response
+                # Check for errors/rate limit
                 if echo "$response" | grep -q '"status":429'; then
-                    log "⚠️ Rate limited (429). Sleeping 10s..."
-                    sleep 10
+                    log "⚠️ Rate limited (429) for word $word_id"
                     continue
                 fi
 
                 answer=$(echo "$response" | jq -r '.choices[0].message.content // empty' | tr -d '[:space:]' | tr -d '"' | tr -d "'" | head -c 50)
-
-                # Rate limiting to prevent 429 errors from NVIDIA API
-                sleep 5
-
                 if [ -z "$answer" ]; then
-                    log "no answer from LLM for word $word_id — skipping"
+                    log "no answer for word $word_id (response: $(echo "$response" | head -c 50))"
                     continue
                 fi
 
-                log "answer for $word_id: '$answer' — committing..."
-
-                # Commit the answer
+                log "committing word $word_id: '$answer'..."
                 commit_result=$($ARDI_AGENT commit --epoch "$epoch_id" --word-id "$word_id" --answer "$answer" 2>&1) || true
                 commit_status=$(echo "$commit_result" | jq -r '.status // "error"' 2>/dev/null || echo "error")
 
                 if [ "$commit_status" = "ok" ]; then
-                    log "✅ committed word $word_id with answer '$answer'"
+                    log "✅ committed word $word_id"
                     committed=$((committed + 1))
                 else
                     error_msg=$(echo "$commit_result" | jq -r '.message // empty' 2>/dev/null || echo "$commit_result")
                     log "❌ commit failed for word $word_id: $error_msg"
-
-                    # Stop on InsufficientStake
-                    if echo "$error_msg" | grep -qi "insufficient"; then
-                        log "FATAL: insufficient stake — stopping"
-                        break
-                    fi
                 fi
             done
+            rm -rf "$temp_dir"
             log "committed $committed answers this tick"
         fi
     fi

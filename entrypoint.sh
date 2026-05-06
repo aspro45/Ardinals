@@ -70,5 +70,5 @@ echo "   API:    ${MINE_GATEWAY_BASE_URL}"
 
 while true; do
     bash "$TICK" || true
-    sleep 10
+    sleep 3
 done
